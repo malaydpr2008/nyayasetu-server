@@ -1,5 +1,7 @@
 # Roadmap
 
+The build order in small slices is in [slice-map.md](slice-map.md); choices still open are in [open-decisions.md](open-decisions.md).
+
 1. **Database and API**: migrations; loader for both datasets with count checks; health, status, lookup, batch lookup, full record, coverage; search; citation verification; export. Tests first.
 2. **Remote MCP server**: shared client package; five tools; sign-in; checks with real MCP clients.
 3. **Website**: home, coverage, status, guides; then utilities; then access requests and account pages.
