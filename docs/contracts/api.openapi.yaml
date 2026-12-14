@@ -1,0 +1,325 @@
+openapi: 3.1.0
+info:
+  title: NyayaSetu Server API
+  version: 1.0.0-draft
+  description: >
+    Read-only judgment corpus.
+    No client or case data: no route takes a case_id. Every route except /v1/health needs a
+    Bearer API key (see auth-and-errors.md). Errors are application/problem+json with a `code`
+    that matches the MCP tools' error codes. Search and verify use POST so that query words
+    never appear in URLs or access logs.
+servers:
+  - url: https://api.example.org
+    description: Placeholder; the real hostname is an open question in plan.md.
+security:
+  - apiKey: []
+tags:
+  - { name: judgments }
+  - { name: citations }
+  - { name: corpus }
+  - { name: system }
+paths:
+  /v1/health:
+    get:
+      tags: [system]
+      summary: Liveness and database reachability. No data, no credential.
+      security: []
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, required: [status], properties: { status: { const: ok } } } } } }
+        '503': { $ref: '#/components/responses/Problem' }
+  /v1/status:
+    get:
+      tags: [system]
+      summary: Who I am, my limits, and what the corpus holds (snapshot, counts, attribution)
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Status' } } } }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/judgments/lookup:
+    get:
+      tags: [judgments]
+      summary: Find judgments by one identifier (neutral, SCR, CNR or case number)
+      description: >
+        Returns every judgment matching the normalised identifier (a case number can match
+        several orders). 404 when nothing matches: never a guessed or nearest result.
+      parameters:
+        - { name: id, in: query, required: true, schema: { type: string, minLength: 3, maxLength: 120 } }
+        - { name: kind, in: query, required: false, schema: { $ref: '#/components/schemas/IdentifierKind' } }
+      responses:
+        '200': { description: Found, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: '#/components/schemas/JudgmentSummary' } } } } } } }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/judgments/lookup-batch:
+    post:
+      tags: [judgments]
+      summary: Look up up to 100 identifiers in one call (used by citation checks)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [ids]
+              properties:
+                ids: { type: array, minItems: 1, maxItems: 100, items: { type: string, minLength: 3, maxLength: 120 } }
+      responses:
+        '200':
+          description: One entry per input, in order
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [results]
+                properties:
+                  results:
+                    type: array
+                    items:
+                      type: object
+                      required: [input, found, matches]
+                      properties:
+                        input: { type: string }
+                        normalised: { type: [string, 'null'] }
+                        kind: { oneOf: [ { $ref: '#/components/schemas/IdentifierKind' }, { type: 'null' } ] }
+                        found: { type: boolean }
+                        matches: { type: array, items: { $ref: '#/components/schemas/JudgmentSummary' } }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/judgments/search:
+    post:
+      tags: [judgments]
+      summary: Search by identifiers, names and words, with filters and facet counts
+      description: >
+        Up to five alternative queries are each run through three retrievers (identifier,
+        name similarity, words) and fused with reciprocal rank fusion. With no
+        queries, returns the filtered list newest first. Metadata only until the text-extraction stage extracts
+        text; `passage` and `page_no` are then filled.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SearchRequest' }
+      responses:
+        '200': { description: A page of results, content: { application/json: { schema: { $ref: '#/components/schemas/SearchResponse' } } } }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/judgments/export:
+    post:
+      tags: [judgments]
+      summary: Export a filtered list as CSV, with attribution (scope corpus:export)
+      description: Same filters as search, no queries. First line is an attribution comment. At most 10,000 rows; larger results return INVALID_INPUT asking for narrower filters.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false, required: [filters], properties: { filters: { $ref: '#/components/schemas/Filters' } } }
+      responses:
+        '200': { description: CSV stream, content: { text/csv: { schema: { type: string } } } }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/judgments/{judgment_key}:
+    get:
+      tags: [judgments]
+      summary: Full record of one judgment
+      parameters:
+        - { name: judgment_key, in: path, required: true, schema: { $ref: '#/components/schemas/JudgmentKey' } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Judgment' } } } }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/citations/verify:
+    post:
+      tags: [citations]
+      summary: Check judgment citations against the corpus
+      description: >
+        For judgment citations only (statutes are checked by the lawyer's local statutes
+        database). `verified` only on an exact identifier match; anything else is `not_found`
+        or `unrecognised`. Never "verified" by similarity.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [citations]
+              properties:
+                citations: { type: array, minItems: 1, maxItems: 100, items: { type: string, minLength: 3, maxLength: 200 } }
+      responses:
+        '200':
+          description: One entry per input, in order
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [results, source]
+                properties:
+                  results:
+                    type: array
+                    items:
+                      type: object
+                      required: [input, status]
+                      properties:
+                        input: { type: string }
+                        status: { type: string, enum: [verified, not_found, unrecognised] }
+                        normalised: { type: [string, 'null'] }
+                        judgment: { oneOf: [ { $ref: '#/components/schemas/JudgmentSummary' }, { type: 'null' } ] }
+                  source: { $ref: '#/components/schemas/Source' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/corpus/coverage:
+    get:
+      tags: [corpus]
+      summary: Records per court, bench and year
+      parameters:
+        - { name: court, in: query, required: false, schema: { type: string } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, required: [rows], properties: { rows: { type: array, items: { $ref: '#/components/schemas/CoverageRow' } } } } } } }
+        default: { $ref: '#/components/responses/Problem' }
+  # Later (needs judgment text extraction; PDFs need a new download):
+  #   GET /v1/judgments/{judgment_key}/text?from_page=&to_page=
+  #   GET /v1/judgments/{judgment_key}/citations?direction=cites|cited_by
+  #   GET /v1/judgments/{judgment_key}/similar
+  #   GET /v1/judgments/{judgment_key}/document
+components:
+  securitySchemes:
+    apiKey:
+      type: http
+      scheme: bearer
+      bearerFormat: 'nsk_<prefix>_<secret>'
+  responses:
+    Problem:
+      description: Error (RFC 9457) with a NyayaSetu code
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+  schemas:
+    JudgmentKey: { type: string, pattern: '^[a-z0-9_]+:[A-Za-z0-9 ./\-\[\]]+:[0-9]{4}-[0-9]{2}-[0-9]{2}:[0-9]+$', maxLength: 120 }
+    IdentifierKind: { type: string, enum: [NEUTRAL, SCR, CNR, CASE_NO, OTHER_REPORTER] }
+    Source:
+      type: object
+      required: [dataset, licence]
+      properties:
+        dataset: { type: string }
+        licence: { type: string }
+        snapshot: { type: [string, 'null'], format: date }
+    Filters:
+      type: object
+      additionalProperties: false
+      properties:
+        court: { type: array, maxItems: 5, items: { type: string, enum: [SC, RJHC] } }
+        bench: { type: array, maxItems: 5, items: { type: string } }
+        case_type: { type: array, maxItems: 20, items: { type: string, maxLength: 20 } }
+        judge: { type: string, maxLength: 120 }
+        disposal: { type: array, maxItems: 10, items: { type: string, maxLength: 60 } }
+        classification: { type: array, items: { type: string, enum: [COMMERCIAL, ARBITRATION] } }
+        decided_from: { type: string, format: date }
+        decided_to: { type: string, format: date }
+    SearchRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        queries: { type: array, minItems: 0, maxItems: 5, items: { type: string, minLength: 2, maxLength: 300 } }
+        filters: { $ref: '#/components/schemas/Filters' }
+        facets: { type: boolean, default: true }
+        page_size: { type: integer, minimum: 1, maximum: 20, default: 10 }
+        cursor: { type: [string, 'null'] }
+    SearchResponse:
+      type: object
+      required: [total, items, truncated]
+      properties:
+        total: { type: integer, description: Matches across all pages (capped at 10,000 and marked `total_is_estimate` above that) }
+        total_is_estimate: { type: boolean, default: false }
+        items:
+          type: array
+          items:
+            allOf:
+              - { $ref: '#/components/schemas/JudgmentSummary' }
+              - type: object
+                required: [rank, match_modes, matched_queries]
+                properties:
+                  rank: { type: integer }
+                  match_modes: { type: array, items: { type: string, enum: [identifier, name, words] } }
+                  matched_queries: { type: array, items: { type: integer, description: index into `queries` } }
+                  passage: { type: [string, 'null'], description: later slice (full text) }
+                  page_no: { type: [integer, 'null'], description: later slice (full text) }
+        facets: { type: object, additionalProperties: { type: object, additionalProperties: { type: integer } } }
+        truncated: { type: boolean }
+        next_cursor: { type: [string, 'null'] }
+        hint: { type: [string, 'null'], description: 'for example "add a court or year filter"' }
+    JudgmentSummary:
+      type: object
+      required: [judgment_key, court, title, identifiers, source]
+      properties:
+        judgment_key: { $ref: '#/components/schemas/JudgmentKey' }
+        court: { type: string }
+        bench: { type: [string, 'null'] }
+        case_number: { type: [string, 'null'] }
+        title: { type: string }
+        decision_date: { type: [string, 'null'], format: date }
+        disposal: { type: [string, 'null'] }
+        identifiers:
+          type: array
+          items: { type: object, required: [kind, value], properties: { kind: { $ref: '#/components/schemas/IdentifierKind' }, value: { type: string } } }
+        source: { $ref: '#/components/schemas/Source' }
+    Judgment:
+      allOf:
+        - { $ref: '#/components/schemas/JudgmentSummary' }
+        - type: object
+          properties:
+            case_type: { type: [string, 'null'] }
+            petitioners: { type: array, items: { type: string } }
+            respondents: { type: array, items: { type: string } }
+            judges: { type: array, items: { type: string } }
+            author_judge: { type: [string, 'null'] }
+            registration_date: { type: [string, 'null'], format: date }
+            description: { type: [string, 'null'] }
+            classifications:
+              type: array
+              items: { type: object, required: [label, basis], properties: { label: { type: string }, basis: { type: string }, evidence: { type: [string, 'null'] } } }
+            text_status: { type: string, enum: [NONE, EXTRACTED, NEEDS_OCR, FAILED] }
+            document_available: { type: boolean }
+    CoverageRow:
+      type: object
+      required: [court, year, records]
+      properties:
+        court: { type: string }
+        bench: { type: [string, 'null'] }
+        year: { type: integer }
+        records: { type: integer }
+        with_text: { type: integer }
+        classified: { type: integer }
+    Status:
+      type: object
+      required: [principal, limits, datasets, attribution]
+      properties:
+        principal: { type: object, required: [name, role], properties: { name: { type: string }, role: { type: string } } }
+        limits:
+          type: object
+          properties:
+            per_minute: { type: integer }
+            per_day: { type: integer }
+            used_today: { type: integer }
+            exports_per_day: { type: integer }
+        datasets:
+          type: array
+          items:
+            type: object
+            required: [dataset, court, snapshot, rows_loaded, loaded_at]
+            properties:
+              dataset: { type: string }
+              court: { type: string }
+              snapshot: { type: string, format: date }
+              rows_loaded: { type: integer }
+              rows_rejected: { type: integer }
+              loaded_at: { type: string, format: date-time }
+        attribution: { type: string }
+        text_search_available: { type: boolean, description: false until judgment text is extracted }
+    Problem:
+      type: object
+      required: [type, title, status, code]
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: [string, 'null'] }
+        code: { type: string, enum: [NOT_FOUND, INVALID_INPUT, NOT_AUTHORIZED, RATE_LIMITED, DATA_UNAVAILABLE] }
+        retryable: { type: boolean }
+        request_id: { type: string }
+        fields:
+          type: array
+          items: { type: object, required: [field, problem], properties: { field: { type: string }, problem: { type: string } } }
+        retry_after_s: { type: [integer, 'null'] }

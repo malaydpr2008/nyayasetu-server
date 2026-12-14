@@ -1,0 +1,9 @@
+.env
+.env.*
+secrets/
+data/
+*.parquet
+*.tar
+__pycache__/
+.venv/
+.pytest_cache/

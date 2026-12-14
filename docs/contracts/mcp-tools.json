@@ -1,0 +1,638 @@
+{
+  "conventions": "mcp-conventions.md",
+  "notes": [
+    "Every tool is read-only and free; open_world is true because it reaches the hosted service. Clients may pre-allow such tools.",
+    "`hosts` says where a tool is registered: `remote` = the remote MCP server at mcp.<domain>; `bridge` = the lawyer's local NyayaSetu server when a corpus key is configured.",
+    "`api` names the only API routes each tool calls. No tool touches the database.",
+    "Later slice (after judgment text extraction): get_judgment_text, get_citation_graph, find_similar_judgments."
+  ],
+  "$defs": {
+    "Source": {
+      "type": "object",
+      "required": [
+        "dataset",
+        "licence"
+      ],
+      "properties": {
+        "dataset": {
+          "type": "string"
+        },
+        "licence": {
+          "type": "string"
+        },
+        "snapshot": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date"
+        }
+      }
+    },
+    "IdentifierKind": {
+      "type": "string",
+      "enum": [
+        "NEUTRAL",
+        "SCR",
+        "CNR",
+        "CASE_NO",
+        "OTHER_REPORTER"
+      ]
+    },
+    "JudgmentKey": {
+      "type": "string",
+      "maxLength": 120
+    },
+    "Filters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "court": {
+          "type": "array",
+          "maxItems": 5,
+          "items": {
+            "type": "string",
+            "enum": [
+              "SC",
+              "RJHC"
+            ]
+          }
+        },
+        "bench": {
+          "type": "array",
+          "maxItems": 5,
+          "items": {
+            "type": "string"
+          }
+        },
+        "case_type": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "string",
+            "maxLength": 20
+          }
+        },
+        "judge": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "disposal": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "type": "string",
+            "maxLength": 60
+          }
+        },
+        "classification": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "COMMERCIAL",
+              "ARBITRATION"
+            ]
+          }
+        },
+        "decided_from": {
+          "type": "string",
+          "format": "date"
+        },
+        "decided_to": {
+          "type": "string",
+          "format": "date"
+        }
+      }
+    },
+    "JudgmentSummary": {
+      "type": "object",
+      "required": [
+        "judgment_key",
+        "court",
+        "title",
+        "identifiers",
+        "source"
+      ],
+      "properties": {
+        "judgment_key": {
+          "$ref": "#/$defs/JudgmentKey"
+        },
+        "court": {
+          "type": "string"
+        },
+        "bench": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "case_number": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "decision_date": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date"
+        },
+        "disposal": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "identifiers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "kind",
+              "value"
+            ],
+            "properties": {
+              "kind": {
+                "$ref": "#/$defs/IdentifierKind"
+              },
+              "value": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "source": {
+          "$ref": "#/$defs/Source"
+        }
+      }
+    }
+  },
+  "tools": [
+    {
+      "name": "corpus_status",
+      "version": 1,
+      "read_only": true,
+      "costs_money": false,
+      "case_scoped": false,
+      "open_world": true,
+      "hosts": [
+        "remote",
+        "bridge"
+      ],
+      "api": [
+        "GET /v1/status"
+      ],
+      "description": "What the hosted judgment corpus holds and whether it is reachable: courts, record counts, dataset snapshot dates, load time, attribution, and your own limits. Use it when a search returns nothing, to tell 'not found' from 'not loaded', or when another corpus tool reports UPSTREAM_UNAVAILABLE.",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "required": [
+          "reachable",
+          "datasets",
+          "attribution"
+        ],
+        "properties": {
+          "reachable": {
+            "type": "boolean"
+          },
+          "datasets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "court",
+                "snapshot",
+                "rows_loaded"
+              ],
+              "properties": {
+                "court": {
+                  "type": "string"
+                },
+                "snapshot": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "rows_loaded": {
+                  "type": "integer"
+                },
+                "loaded_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          },
+          "text_search_available": {
+            "type": "boolean"
+          },
+          "limits": {
+            "type": "object",
+            "properties": {
+              "per_minute": {
+                "type": "integer"
+              },
+              "per_day": {
+                "type": "integer"
+              },
+              "used_today": {
+                "type": "integer"
+              }
+            }
+          },
+          "attribution": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "search_judgments",
+      "version": 1,
+      "read_only": true,
+      "costs_money": false,
+      "case_scoped": false,
+      "open_world": true,
+      "hosts": [
+        "remote",
+        "bridge"
+      ],
+      "api": [
+        "POST /v1/judgments/search"
+      ],
+      "description": "Search Supreme Court and Rajasthan High Court judgments by citation, CNR, case number, party name or words, with filters (court, bench, case type, judge, disposal, classification, decision dates). Pass up to five alternative phrasings in `queries`; results are merged. With no queries, lists the filtered judgments newest first. Searches titles, parties, judges, case numbers and Rajasthan HC descriptions, not the full judgment text yet. Never put your own client's name or private facts in a query: the words leave this computer. Cite only judgments this tool or get_judgment returned, and run verify_citations before any draft is used.",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "queries": {
+            "type": "array",
+            "maxItems": 5,
+            "items": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 300
+            }
+          },
+          "filters": {
+            "$ref": "#/$defs/Filters"
+          },
+          "page_size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20,
+            "default": 10
+          },
+          "cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "required": [
+          "total",
+          "items",
+          "truncated"
+        ],
+        "properties": {
+          "total": {
+            "type": "integer"
+          },
+          "total_is_estimate": {
+            "type": "boolean"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/JudgmentSummary"
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "rank",
+                    "match_modes",
+                    "matched_queries"
+                  ],
+                  "properties": {
+                    "rank": {
+                      "type": "integer"
+                    },
+                    "match_modes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "identifier",
+                          "name",
+                          "words"
+                        ]
+                      }
+                    },
+                    "matched_queries": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer"
+                      }
+                    },
+                    "passage": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "page_no": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "facets": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "integer"
+              }
+            }
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hint": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "get_judgment",
+      "version": 1,
+      "read_only": true,
+      "costs_money": false,
+      "case_scoped": false,
+      "open_world": true,
+      "hosts": [
+        "remote",
+        "bridge"
+      ],
+      "api": [
+        "GET /v1/judgments/{judgment_key}"
+      ],
+      "description": "Full record of one judgment by its judgment_key (from search_judgments or lookup_judgment): parties, judges, dates, disposal, every known citation, classification and source. The judgment text is not available yet (text_status shows NONE).",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "judgment_key"
+        ],
+        "properties": {
+          "judgment_key": {
+            "$ref": "#/$defs/JudgmentKey"
+          }
+        }
+      },
+      "output": {
+        "allOf": [
+          {
+            "$ref": "#/$defs/JudgmentSummary"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "case_type": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "petitioners": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "respondents": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "judges": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "registration_date": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date"
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "text_status": {
+                "type": "string",
+                "enum": [
+                  "NONE",
+                  "EXTRACTED",
+                  "NEEDS_OCR",
+                  "FAILED"
+                ]
+              },
+              "classifications": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "label",
+                    "basis"
+                  ],
+                  "properties": {
+                    "label": {
+                      "type": "string"
+                    },
+                    "basis": {
+                      "type": "string"
+                    },
+                    "evidence": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "lookup_judgment",
+      "version": 1,
+      "read_only": true,
+      "costs_money": false,
+      "case_scoped": false,
+      "open_world": true,
+      "hosts": [
+        "remote"
+      ],
+      "api": [
+        "GET /v1/judgments/lookup"
+      ],
+      "description": "Find a judgment by one identifier: neutral citation (2023 INSC 1043), SCR citation, CNR or case number. Returns NOT_FOUND when the corpus has no match; never a nearest guess. On a lawyer's own computer the local lookup_judgment tool does this, checking the local index first and the hosted corpus second.",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "identifier"
+        ],
+        "properties": {
+          "identifier": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 120
+          },
+          "kind": {
+            "$ref": "#/$defs/IdentifierKind"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/JudgmentSummary"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "verify_judgment_citations",
+      "version": 1,
+      "read_only": true,
+      "costs_money": false,
+      "case_scoped": false,
+      "open_world": true,
+      "hosts": [
+        "remote"
+      ],
+      "api": [
+        "POST /v1/citations/verify"
+      ],
+      "description": "Check up to 50 judgment citations against the corpus. Each comes back verified (exact identifier match, with the judgment), not_found or unrecognised. Anything not verified must be stamped [VERIFY CITATION BEFORE FILING]. Statutes are not checked here. On a lawyer's own computer use verify_citations instead, which checks statutes and judgments locally first and this corpus second.",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "citations"
+        ],
+        "properties": {
+          "citations": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
+            "items": {
+              "type": "string",
+              "minLength": 3,
+              "maxLength": 200
+            }
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "required": [
+          "results",
+          "source"
+        ],
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "input",
+                "status"
+              ],
+              "properties": {
+                "input": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "verified",
+                    "not_found",
+                    "unrecognised"
+                  ]
+                },
+                "normalised": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "judgment": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/$defs/JudgmentSummary"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "source": {
+            "$ref": "#/$defs/Source"
+          }
+        }
+      }
+    }
+  ]
+}
