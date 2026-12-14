@@ -4,6 +4,10 @@ The [roadmap](roadmap.md) in small, shippable slices, in build order. Each slice
 
 Status words: **Spec** (spec written), **Planned** (only listed here), **Blocked** (waits on an [open decision](open-decisions.md)).
 
+## When the build starts
+
+The NyayaSetu local app comes first: its first release to lawyers ships before any server code is written, and nothing in that release depends on this server. This repository stays in planning until then; no slice here is planned in detail (`/speckit-plan`) or built before that. The app's judgment research slice is the first client and needs slices 003, 005, 006 and 008 here.
+
 ## Phase 1: database and API
 
 | # | Slice | What ships | Depends on | Status |
@@ -12,15 +16,15 @@ Status words: **Spec** (spec written), **Planned** (only listed here), **Blocked
 | 002 | [API foundation](../specs/002-api-foundation/spec.md) | The `api` schema; personal API keys with scopes; an admin command line for people and keys; structured errors; per-person limits; the audit log without contents; `GET /v1/health` and `GET /v1/status`. | 001 | Spec |
 | 003 | [Judgment lookup](../specs/003-judgment-lookup/spec.md) | Identifier normaliser; `GET /v1/judgments/lookup`, `POST /v1/judgments/lookup-batch`, `GET /v1/judgments/{judgment_key}`, `GET /v1/corpus/coverage`; the 200-identifier golden set in CI. | 002 | Spec |
 | 004 | Self-hosting bundle | `deploy/compose.yaml` (API and a scheduled loader), environment template with placeholders, self-hosting guide, backup and restore notes, a restore check that replays the golden set. First private deployment, used only by the maintainer's own key. | 003 | Planned; the hostnames wait on D3 |
-| 005 | Citation verification | Citation extractor for neutral, SCR, CNR and case-number forms; `POST /v1/citations/verify` built on batch lookup; each citation verified, not found or unrecognised. | 003 | Planned |
-| 006 | Search | `POST /v1/judgments/search`: identifier, name (`pg_trgm`) and word (full-text) retrievers merged by reciprocal rank fusion; filters and exact facet counts; up to five phrasings per call; cursors; the 50-query evaluation set in CI. | 003 | Planned |
+| 005 | Citation verification | Citation extractor for neutral, SCR, CNR and case-number forms, kept beside the normaliser so the client package can ship it; `POST /v1/citations/verify` built on batch lookup; each citation verified, not found or unrecognised. | 003 | Planned |
+| 006 | Search | `POST /v1/judgments/search`: identifier, name (`pg_trgm`) and word (full-text) retrievers merged by reciprocal rank fusion; filters and exact facet counts; up to five phrasings per call; cursors; the 50-query evaluation set in CI. Needs a decision record for search in PostgreSQL without embeddings. | 003 | Planned |
 | 007 | Export | `POST /v1/judgments/export`: CSV with the source and licence line first; `corpus:export` scope; exports-per-day limit. | 006 | Planned |
 
 ## Phase 2: MCP tools
 
 | # | Slice | What ships | Depends on | Status |
 |---|---|---|---|---|
-| 008 | MCP tools, local entry point | `nyayasetu_corpus_client` (typed API client plus the five tool definitions from [mcp-tools.json](contracts/mcp-tools.json)) and a local `stdio` MCP server that a person runs with their own API key. Works in any MCP app today, with no sign-in service. `UPSTREAM_UNAVAILABLE` when the API cannot be reached. | 003, 005, 006 | Planned; proposed in [ADR-0003](decisions/0003-local-mcp-entry-point-first.md) |
+| 008 | MCP tools, local entry point | `nyayasetu_corpus_client` (typed API client, the five tool definitions from [mcp-tools.json](contracts/mcp-tools.json), and the identifier normaliser and citation extractor, usable offline) and a local `stdio` MCP server that a person runs with their own API key. Works in any MCP app today, with no sign-in service. `UPSTREAM_UNAVAILABLE` when the API cannot be reached. | 003, 005, 006 | Planned; proposed in [ADR-0003](decisions/0003-local-mcp-entry-point-first.md) |
 | 009 | Remote MCP server | The same tools over Streamable HTTP at `mcp.<domain>`, stateless; sign-in as decided in [ADR-0002](decisions/0002-remote-mcp-sign-in.md); the MCP server's own service key with `act_as` towards the API; live checks with real MCP clients. | 008, 004 | Blocked on D4 (sign-in) and D1 (database login) |
 
 ## Phase 3: website
@@ -35,9 +39,9 @@ Status words: **Spec** (spec written), **Planned** (only listed here), **Blocked
 
 | # | Slice | What ships | Depends on | Status |
 |---|---|---|---|---|
-| 013 | Local app bridge | The client package published for the NyayaSetu local app; `X-NS-Channel: bridge` in the audit log; outage tests with the API stopped. Most of the work is in the local app. | 008 | Planned |
-| 014 | Full text | Text extraction from the judgment PDFs, full text in the word index, passages and page numbers in results, `get_judgment_text`. | 006 | Planned (needs storage for the PDFs, measured first) |
-| 015 | Citation graph and similar judgments | "Cited by" and "cites" lists, similar judgments, and matching website pages. | 014 | Planned |
+| 013 | Local app bridge | The client package published as a versioned release the NyayaSetu local app can pin; `X-NS-Channel: bridge` in the audit log; the API's contract version in status so the app can report a mismatch; outage tests with the API stopped. The app's side (its server connector: lawyer's key, local-index-first citation checks, refusing queries that name the lawyer's own clients) is specified in the app. | 008 | Planned |
+| 014 | Full text | Download of the judgment PDFs, text extraction with OCR for scanned judgments, full text in the word index, passages and page numbers in results, `get_judgment_text`. Needs a decision record for the extraction worker. | 006 | Planned (needs storage for the PDFs, measured first) |
+| 015 | Citation graph and similar judgments | "Cited by" and "cites" lists, similar judgments, the `get_citation_graph` and `find_similar_judgments` tools, and matching website pages. | 014 | Planned |
 | 016 | Statutes (optional) | Statute lookup and old-to-new criminal law section mapping, for clients without the local app. | 003 | Planned |
 
 ## Why this order
@@ -52,5 +56,5 @@ Status words: **Spec** (spec written), **Planned** (only listed here), **Blocked
 ## Rules for every slice
 
 - Tests first: contract, access (no key, revoked, wrong scope, suspended, over limit) and failure tests before code.
-- A slice that touches a contract file notes whether the change is breaking.
+- A slice that touches a contract file notes whether the change is breaking. The NyayaSetu local app depends on these contracts and on the client package, so a breaking change is announced in the pull request and gets a new tool or route version, not a silent change.
 - Nothing deployment-specific is committed: no hostnames, addresses or keys (constitution VIII).

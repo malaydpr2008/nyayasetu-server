@@ -89,7 +89,7 @@ Anyone with a key can ask how many judgments are held per court, bench and year,
 - **FR-004**: Batch lookup MUST accept up to 100 identifiers and answer each in input order.
 - **FR-005**: The full record MUST be fetched by `judgment_key` and MUST include every field stored in slice 001, every known identifier, the source dataset and the licence. (A ready-to-copy citation line is formatted by the website and the tools, not stored.)
 - **FR-006**: Coverage MUST return records per court, bench and year, with snapshot dates and attribution.
-- **FR-007**: The normaliser MUST be one module with its own tests, shared with the client package (slice 008) so the local tools and the server agree; its rules and the case-type alias list MUST be kept as data in the repository.
+- **FR-007**: The normaliser MUST be one module with its own tests, shared with the client package (slice 008) so the local tools and the server agree; its rules and the case-type alias list MUST be kept as data in the repository. It MUST work without a network or a database, because the NyayaSetu local app also uses it against its offline judgment index.
 - **FR-008**: All four routes MUST require `corpus:read`, count against limits and write audit rows as in slice 002, and MUST match the [OpenAPI contract](../../docs/contracts/api.openapi.yaml).
 - **FR-009**: The 200-identifier golden set MUST run in CI through the API.
 
