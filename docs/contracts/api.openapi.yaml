@@ -10,7 +10,7 @@ info:
     never appear in URLs or access logs.
 servers:
   - url: https://api.example.org
-    description: Placeholder; the real hostname is an open question in plan.md.
+    description: Placeholder; the real hostname is open decision D3 in docs/open-decisions.md.
 security:
   - apiKey: []
 tags:
