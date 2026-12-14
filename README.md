@@ -34,4 +34,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Please report security problems privatel
 
 ## Licence
 
-To be chosen. The judgment data stays under its own CC-BY-4.0 licence, and every record the service returns carries its source and licence.
+The code is licensed under the [Apache License 2.0](LICENSE). The judgment data is not covered by it: it stays under its own CC-BY-4.0 licence, and every record the service returns carries its source and licence.
